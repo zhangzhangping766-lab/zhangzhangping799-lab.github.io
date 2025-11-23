@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>防CC攻击防护页面</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 flex items-center justify-center min-h-screen">
+    <div id="normal-content" class="hidden bg-white p-8 rounded-lg shadow-md w-96 text-center">
+        <h1 class="text-2xl font-bold text-gray-800 mb-4">正常访问页面</h1>
+        <p class="text-gray-600">您已通过安全验证，可正常浏览内容</p>
+    </div>
+
+    <!-- 验证码验证页面 -->
+    <div id="verify-content" class="bg-white p-8 rounded-lg shadow-md w-96">
+        <h1 class="text-2xl font-bold text-gray-800 mb-6 text-center">安全验证</h1>
+        <div class="flex justify-center mb-6">
+            <canvas id="captcha" width="160" height="60" class="border border-gray-300 rounded"></canvas>
+            <button id="refresh-captcha" class="ml-3 bg-blue-500 text-white px-3 py-2 rounded hover:bg-blue-600">刷新</button>
+        </div>
+        <input type="text" id="captcha-input" placeholder="输入验证码（不区分大小写）" 
+               class="w-full px-4 py-2 border border-gray-300 rounded mb-4 focus:outline-none focus:ring-2 focus:ring-blue-500">
+        <button id="verify-btn" class="w-full bg-green-500 text-white px-4 py-2 rounded hover:bg-green-600 font-medium">
+            验证访问
+        </button>
+        <p id="error-msg" class="text-red-500 mt-3 text-center hidden">验证码错误，请重试</p>
+    </div>
+
+    <script>
+        // 核心配置
+        const CONFIG = {
+            MAX_REQUESTS: 5, // 同一IP最大请求次数（单位：分钟）
+            BLOCK_DURATION: 10, // 触发限制后封禁时间（单位：分钟）
+            CAPTCHA_LENGTH: 4 // 验证码长度
+        };
+
+        // 存储访问记录（前端模拟，生产环境需后端存储）
+        let visitRecord = JSON.parse(localStorage.getItem('visitRecord')) || {};
+        const userIP = localStorage.getItem('userIP') || generateRandomIP();
+        localStorage.setItem('userIP', userIP);
+
+        // 生成随机IP（模拟真实IP识别）
+        function generateRandomIP() {
+            return Array.from({length: 4}, () => Math.floor(Math.random() * 256)).join('.');
+        }
+
+        // 检查访问频率
+        function checkVisitFrequency() {
+            const now = Date.now();
+            const ipRecord = visitRecord[userIP] || { count: 0, blockUntil: 0 };
+
+            // 若处于封禁状态
+            if (ipRecord.blockUntil > now) {
+                const remaining = Math.ceil((ipRecord.blockUntil - now) / 60000);
+                alert(`访问过于频繁，已被临时封禁${remaining}分钟`);
+                return false;
+            }
+
+            // 重置过期的访问记录
+            if (now - (ipRecord.lastVisit || 0) > 60000) {
+                ipRecord.count = 0;
+            }
+
+            // 累计访问次数并检查限制
+            ipRecord.count++;
+            ipRecord.lastVisit = now;
+            visitRecord[userIP] = ipRecord;
+            localStorage.setItem('visitRecord', JSON.stringify(visitRecord));
+
+            return ipRecord.count <= CONFIG.MAX_REQUESTS;
+        }
+
+        // 生成随机验证码
+        function generateCaptcha() {
+            const chars = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+            let captcha = '';
+            for (let i = 0; i < CONFIG.CAPTCHA_LENGTH; i++) {
+                captcha += chars[Math.floor(Math.random() * chars.length)];
+            }
+            localStorage.setItem('currentCaptcha', captcha.toLowerCase());
+            return captcha;
+        }
+
+        // 绘制验证码（添加干扰线和噪点）
+        function drawCaptcha() {
+            const canvas = document.getElementById('captcha');
+            const ctx = canvas.getContext('2d');
+            const captchaText = generateCaptcha();
+
+            // 清空画布
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 绘制背景
+            ctx.fillStyle = '#f5f5f5';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 绘制验证码文字
+            ctx.font = '30px Arial, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            for (let i = 0; i < captchaText.length; i++) {
+                const x = 30 + i * 30;
+                const y = 30;
+                const angle = (Math.random() - 0.5) * 0.4; // 随机旋转角度
+                const color = `rgb(${Math.random() * 100 + 100}, ${Math.random() * 100 + 100}, ${Math.random() * 100 + 100})`;
+                
+                ctx.save();
+                ctx.translate(x, y);
+                ctx.rotate(angle);
+                ctx.fillStyle = color;
+                ctx.fillText(captchaText[i], 0, 0);
+                ctx.restore();
+            }
+
+            // 绘制干扰线
+            for (let i = 0; i < 5; i++) {
+                ctx.beginPath();
+                ctx.moveTo(Math.random() * canvas.width, Math.random() * canvas.height);
+                ctx.lineTo(Math.random() * canvas.width, Math.random() * canvas.height);
+                ctx.strokeStyle = `rgb(${Math.random() * 200 + 55}, ${Math.random() * 200 + 55}, ${Math.random() * 200 + 55})`;
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            }
+
+            // 绘制噪点
+            for (let i = 0; i < 100; i++) {
+                const x = Math.random() * canvas.width;
+                const y = Math.random() * canvas.height;
+                ctx.fillStyle = `rgb(${Math.random() * 255}, ${Math.random() * 255}, ${Math.random() * 255})`;
+                ctx.fillRect(x, y, 1, 1);
+            }
+        }
+
+        // 初始化验证流程
+        function initVerification() {
+            // 检查访问频率，无需验证直接放行
+            if (checkVisitFrequency()) {
+                document.getElementById('verify-content').classList.add('hidden');
+                document.getElementById('normal-content').classList.remove('hidden');
+                return;
+            }
+
+            // 触发频率限制，需要验证码验证
+            drawCaptcha();
+            document.getElementById('refresh-captcha').addEventListener('click', drawCaptcha);
+            document.getElementById('verify-btn').addEventListener('click', verifyCaptcha);
+        }
+
+        // 验证验证码
+        function verifyCaptcha() {
+            const input = document.getElementById('captcha-input').value.trim().toLowerCase();
+            const correctCaptcha = localStorage.getItem('currentCaptcha');
+            const errorMsg = document.getElementById('error-msg');
+
+            if (input === correctCaptcha) {
+                // 验证通过，放行并重置访问计数
+                visitRecord[userIP].count = 0;
+                localStorage.setItem('visitRecord', JSON.stringify(visitRecord));
+                document.getElementById('verify-content').classList.add('hidden');
+                document.getElementById('normal-content').classList.remove('hidden');
+            } else {
+                errorMsg.classList.remove('hidden');
+                setTimeout(() => errorMsg.classList.add('hidden'), 2000);
+                drawCaptcha(); // 验证失败刷新验证码
+            }
+        }
+
+        // 初始化
+        window.onload = initVerification;
+    </script>
+</body>
+</html>
